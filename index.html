@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>RUSSIA LIFE RP — Новый Берег</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9fc4d8;font-family:Arial,sans-serif;touch-action:none}
+#game{display:block;width:100%;height:100%}#hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 4px #000}
+#brand{position:absolute;top:14px;left:14px;padding:9px 12px;background:#101923bb;border:1px solid #ffffff44;border-radius:12px;font-weight:bold}
+#status{position:absolute;top:62px;left:14px;font-size:12px;background:#101923aa;padding:6px 9px;border-radius:9px}
+#stick{position:absolute;left:22px;bottom:28px;width:132px;height:132px;border-radius:50%;background:#10192366;border:2px solid #ffffff88;pointer-events:auto}
+#nub{position:absolute;left:39px;top:39px;width:50px;height:50px;border-radius:50%;background:#ffffffbb;border:2px solid #253344}
+#buttons{position:absolute;right:18px;bottom:28px;display:flex;flex-direction:column;gap:12px;pointer-events:auto}
+button{border:1px solid #ffffff99;border-radius:14px;background:#142332cc;color:white;font-size:15px;font-weight:bold;padding:14px 18px}
+#hint{position:absolute;bottom:174px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#101923aa;padding:8px 12px;border-radius:10px;font-size:12px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="brand">RUSSIA LIFE RP · НОВЫЙ БЕРЕГ</div>
+ <div id="status">Подключение к мультиплееру…</div>
+ <div id="hint">Левый джойстик — движение · Проведи пальцем справа — камера</div>
+ <div id="stick"><div id="nub"></div></div>
+ <div id="buttons"><button id="run">БЕГ</button><button id="jump">ПРЫЖОК</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script>
+(() => {
+ const canvas=document.querySelector("#game"), status=document.querySelector("#status");
+ const scene=new THREE.Scene(); scene.background=new THREE.Color(0x9fc4d8); scene.fog=new THREE.Fog(0x9fc4d8,45,150);
+ const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,250);
+ const renderer=new THREE.WebGLRenderer({canvas,antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight);
+ scene.add(new THREE.HemisphereLight(0xffffff,0x61715b,2));
+ const sun=new THREE.DirectionalLight(0xffffff,2); sun.position.set(-20,40,15); scene.add(sun);
+ const mat=(c)=>new THREE.MeshStandardMaterial({color:c});
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),mat(0x63865c)); ground.rotation.x=-Math.PI/2; ground.position.y=-.12; scene.add(ground);
+ function block(x,z,w,d,h,color){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));m.position.set(x,h/2,z);scene.add(m);return m}
+ // Streets and sidewalks
+ for(let z=-80;z<=80;z+=40){const road=new THREE.Mesh(new THREE.PlaneGeometry(220,12),mat(0x343b42));road.rotation.x=-Math.PI/2;road.position.set(0,.01,z);scene.add(road);for(let x=-100;x<100;x+=12){const line=new THREE.Mesh(new THREE.BoxGeometry(6,.025,.18),mat(0xe8dfb4));line.position.set(x,.04,z);scene.add(line)}}
+ for(let x=-80;x<=80;x+=40){const road=new THREE.Mesh(new THREE.PlaneGeometry(12,220),mat(0x343b42));road.rotation.x=-Math.PI/2;road.position.set(x,.02,0);scene.add(road)}
+ const colors=[0xc9b9a2,0xb7c5c8,0xd4c2b0,0x9baeb7,0xd6d0c2];
+ for(let x=-70;x<=70;x+=40)for(let z=-70;z<=70;z+=40){if(Math.abs(x)<20&&Math.abs(z)<20)continue;const h=8+Math.random()*18;block(x+(Math.random()-.5)*8,z+(Math.random()-.5)*8,13,h>18?16:13,h,colors[Math.floor(Math.random()*colors.length)]); }
+ function tree(x,z){const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2),mat(0x705038));trunk.position.set(x,1,z);scene.add(trunk);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.3,8,7),mat(0x28633a));crown.position.set(x,2.7,z);scene.add(crown)}
+ for(let i=0;i<55;i++){const x=(Math.random()-.5)*150,z=(Math.random()-.5)*150;if(Math.abs(x%40)>9&&Math.abs(z%40)>9)tree(x,z)}
+ const player=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.95,4,8),mat(0x254b83));body.position.y=1.15;player.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.32,12,10),mat(0xe0b895));head.position.y=2;player.add(head);scene.add(player);
+ const others=new Map();let myId=null,ws=null;
+ function connect(){const proto=location.protocol==="https:"?"wss":"ws";try{ws=new WebSocket(`${proto}://${location.host}`);ws.onopen=()=>status.textContent="Онлайн · сервер подключён";ws.onclose=()=>status.textContent="Офлайн · локальный тест";ws.onerror=()=>status.textContent="Нет соединения с сервером";ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="welcome"){myId=m.id;sync(m.players)}if(m.type==="players")sync(m.players)}}catch{status.textContent="Локальный тест · мультиплеер не подключён"}}
+ function sync(list){const seen=new Set();for(const p of list){if(p.id===myId)continue;seen.add(p.id);let obj=others.get(p.id);if(!obj){obj=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.9,4,8),mat(0x9a3b36));obj.position.y=1;scene.add(obj);others.set(p.id,obj)}obj.position.x=p.x;obj.position.z=p.z}for(const [id,obj] of others)if(!seen.has(id)){scene.remove(obj);others.delete(id)}}
+ connect();
+ let joy={x:0,y:0},running=false,yaw=0,camDist=7,camX=0,camY=0,vy=0,onGround=true;
+ const stick=document.querySelector("#stick"),nub=document.querySelector("#nub");
+ stick.addEventListener("pointerdown",e=>{stick.setPointerCapture(e.pointerId);moveJoy(e)});
+ stick.addEventListener("pointermove",e=>{if(stick.hasPointerCapture(e.pointerId))moveJoy(e)});
+ function moveJoy(e){const r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),k=Math.min(1,52/(len||1));joy.x=dx*k/52;joy.y=dy*k/52;nub.style.transform=`translate(${joy.x*42}px,${joy.y*42}px)`}
+ function stopJoy(){joy={x:0,y:0};nub.style.transform=""}stick.addEventListener("pointerup",stopJoy);stick.addEventListener("pointercancel",stopJoy);
+ document.querySelector("#run").onpointerdown=()=>running=true;document.querySelector("#run").onpointerup=()=>running=false;
+ document.querySelector("#jump").onclick=()=>{if(onGround){vy=7;onGround=false}};
+ let look=null;canvas.addEventListener("pointerdown",e=>{look={x:e.clientX,y:e.clientY,id:e.pointerId};canvas.setPointerCapture(e.pointerId)});
+ canvas.addEventListener("pointermove",e=>{if(look&&look.id===e.pointerId){yaw-=(e.clientX-look.x)*.006;camY=Math.max(-.25,Math.min(.8,camY+(e.clientY-look.y)*.003));look.x=e.clientX;look.y=e.clientY}});
+ canvas.addEventListener("pointerup",()=>look=null);canvas.addEventListener("pointercancel",()=>look=null);
+ let last=0;
+ function frame(t){requestAnimationFrame(frame);const dt=Math.min((t-last)/1000,.04)||0;last=t;
+ const speed=running?8:4;const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ player.position.addScaledVector(forward,-joy.y*speed*dt);player.position.addScaledVector(right,joy.x*speed*dt);
+ vy-=18*dt;player.position.y+=vy*dt;if(player.position.y<0){player.position.y=0;vy=0;onGround=true}
+ const target=new THREE.Vector3(player.position.x,player.position.y+1.35,player.position.z);
+ const offset=new THREE.Vector3(Math.sin(yaw)*camDist,2.5+camY*5,Math.cos(yaw)*camDist);
+ camera.position.lerp(target.clone().add(offset),.16);camera.lookAt(target);
+ if(ws&&ws.readyState===1&&t%100<17)ws.send(JSON.stringify({type:"move",x:player.position.x,z:player.position.z,name:"Игрок"}));
+ renderer.render(scene,camera)}
+ requestAnimationFrame(frame);
+ addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script>
+</body></html>
